@@ -1,0 +1,23 @@
+{{- if .Values.canary.enabled }}
+# 金丝雀 Service: 只暴露 http 6000,selector 只选中 canary pod。
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "charts.fullname" . }}-canary
+  labels:
+    {{- include "charts.canaryLabels" . | nindent 4 }}
+spec:
+  type: {{ default .Values.service.type .Values.canary.service.type }}
+  ports:
+    - port: 6000
+      targetPort: http
+      protocol: TCP
+      name: http
+    {{- if eq .Values.canary.service.type "NodePort" }}
+      {{- if .Values.canary.service.nodePort }}
+      nodePort: {{ .Values.canary.service.nodePort }}
+      {{- end }}
+    {{- end }}
+  selector:
+    {{- include "charts.canarySelectorLabels" . | nindent 4 }}
+{{- end }}

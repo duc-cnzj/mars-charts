@@ -72,6 +72,42 @@ ingress:
   #    hosts:
   #      - chart-example.local
 
+## 金丝雀发布 (依赖 nginx-ingress controller)
+## 开启后额外渲染 canary 的 Deployment/Service/Ingress:新版本镜像跑在 canary Deployment,
+## 通过 nginx canary 注解按 header/cookie/权重把部分流量转发到 canary Service。
+## 前提:
+##   - ingress.enabled = true(需要主 Ingress 存在,canary 规则必须与它 host/path 一致)
+##   - 开启时 stable Deployment/Service 的 selector 会追加 app.kubernetes.io/component: stable,
+##     与 canary 隔离,避免 stable Service 误选 canary pod
+canary:
+  enabled: false
+  image:
+    # 留空则复用主 image 的 repository
+    repository: registry.cn-hangzhou.aliyuncs.com/duc-cnzj/mars
+    # 金丝雀版本镜像 tag(新版本,一般与主 image.tag 不同)
+    tag: "latest"
+    pullPolicy: Always
+  # 金丝雀副本数,建议从 1 开始
+  replicas: 1
+  service:
+    type: ClusterIP
+    # 如果 type eq "NodePort",nodePort 生效!
+    # nodePort:
+  ingress:
+    # nginx canary 注解,优先级: cookie > header > header-pattern > weight
+    # 按 header 分流: 请求头值等于 "always"(或等于 byHeaderValue)时走金丝雀
+    byHeader: ""
+    # 指定 header 的匹配值,不填则默认匹配 "always"
+    byHeaderValue: ""
+    # 按 header 正则匹配分流,如 "^.*-canary$"
+    byHeaderPattern: ""
+    # 按 cookie 分流: cookie 值等于 "always" 时走金丝雀
+    byCookie: ""
+    # 按权重分流(百分比字符串,如 "10"),可与 header/cookie 叠加
+    weight: ""
+    annotations: {}
+      # 其它自定义注解,如 nginx.ingress.kubernetes.io/canary-by-header-value: "true"
+
 resources: {}
   # limits:
   #   cpu: 100m

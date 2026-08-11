@@ -43,11 +43,44 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
 {{/*
+Base selector labels (name + instance)
+*/}}
+{{- define "charts.baseSelectorLabels" -}}
+app.kubernetes.io/name: {{ include "charts.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+
+{{/*
 Selector labels
 */}}
 {{- define "charts.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "charts.name" . }}
-app.kubernetes.io/instance: {{ .Release.Name }}
+{{ include "charts.baseSelectorLabels" . }}
+{{- if .Values.canary.enabled }}
+app.kubernetes.io/component: stable
+{{- end }}
+{{- end }}
+
+{{/*
+Canary selector labels: 与 stable selector 区分(component: canary),
+保证两个 Deployment 可共存、且 stable Service 不会选中 canary pod。
+*/}}
+{{- define "charts.canarySelectorLabels" -}}
+{{ include "charts.baseSelectorLabels" . }}
+app.kubernetes.io/component: canary
+{{- end }}
+
+{{/*
+Canary common labels
+*/}}
+{{- define "charts.canaryLabels" -}}
+helm.sh/chart: {{ include "charts.chart" . }}
+{{ include "charts.canarySelectorLabels" . }}
+{{- if .Values.canary.image.tag }}
+app.kubernetes.io/version: {{ .Values.canary.image.tag | quote }}
+{{- else if .Chart.AppVersion }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+{{- end }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
 {{/*

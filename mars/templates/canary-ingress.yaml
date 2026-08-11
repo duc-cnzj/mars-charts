@@ -1,0 +1,66 @@
+{{- if and .Values.ingress.enabled .Values.canary.enabled }}
+# 金丝雀 Ingress: 依赖 nginx-ingress 的 canary 注解,把匹配到的部分流量转发到 canary Service。
+# 规则必须与主 Ingress(ingress.yaml)的 host + path 保持一致,nginx 要求 canary 规则匹配主规则。
+# 注意: canary Ingress 不配置 tls,它继承主 Ingress 的 server/TLS 配置。
+# nginx canary 注解优先级: canary-by-cookie > canary-by-header > canary-by-header-pattern > canary-weight。
+{{- $fullName := include "charts.fullname" . }}
+{{- $svcPort := 6000 }}
+{{- if semverCompare ">=1.19-0" .Capabilities.KubeVersion.GitVersion }}
+apiVersion: networking.k8s.io/v1
+{{- else if semverCompare ">=1.14-0" .Capabilities.KubeVersion.GitVersion }}
+apiVersion: networking.k8s.io/v1beta1
+{{- else }}
+apiVersion: extensions/v1beta1
+{{- end }}
+kind: Ingress
+metadata:
+  name: {{ $fullName }}-canary
+  labels:
+    {{- include "charts.canaryLabels" . | nindent 4 }}
+  annotations:
+    nginx.ingress.kubernetes.io/canary: "true"
+    {{- if .Values.canary.ingress.byCookie }}
+    nginx.ingress.kubernetes.io/canary-by-cookie: {{ .Values.canary.ingress.byCookie | quote }}
+    {{- end }}
+    {{- if .Values.canary.ingress.byHeader }}
+    nginx.ingress.kubernetes.io/canary-by-header: {{ .Values.canary.ingress.byHeader | quote }}
+    {{- end }}
+    {{- if .Values.canary.ingress.byHeaderValue }}
+    nginx.ingress.kubernetes.io/canary-by-header-value: {{ .Values.canary.ingress.byHeaderValue | quote }}
+    {{- end }}
+    {{- if .Values.canary.ingress.byHeaderPattern }}
+    nginx.ingress.kubernetes.io/canary-by-header-pattern: {{ .Values.canary.ingress.byHeaderPattern | quote }}
+    {{- end }}
+    {{- if .Values.canary.ingress.weight }}
+    nginx.ingress.kubernetes.io/canary-weight: {{ .Values.canary.ingress.weight | quote }}
+    {{- end }}
+    {{- with .Values.canary.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- if and .Values.ingress.className (semverCompare ">=1.18-0" .Capabilities.KubeVersion.GitVersion) }}
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- end }}
+  rules:
+    {{- range .Values.ingress.hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          {{- range .paths }}
+          - path: {{ .path }}
+            {{- if and .pathType (semverCompare ">=1.18-0" $.Capabilities.KubeVersion.GitVersion) }}
+            pathType: {{ .pathType }}
+            {{- end }}
+            backend:
+              {{- if semverCompare ">=1.19-0" $.Capabilities.KubeVersion.GitVersion }}
+              service:
+                name: {{ $fullName }}-canary
+                port:
+                  number: {{ $svcPort }}
+              {{- else }}
+              serviceName: {{ $fullName }}-canary
+              servicePort: {{ $svcPort }}
+              {{- end }}
+          {{- end }}
+    {{- end }}
+{{- end }}

@@ -1,0 +1,112 @@
+{{- if .Values.canary.enabled }}
+# 金丝雀 Deployment: 与主 Deployment 共用配置(volumes/probes/config secret/SA),
+# 仅镜像 tag、副本数、labels 不同。selector 带 app.kubernetes.io/component: canary,
+# 与 stable Deployment 区分,两个 Deployment 可共存。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "charts.fullname" . }}-canary
+  labels:
+    {{- include "charts.canaryLabels" . | nindent 4 }}
+spec:
+  replicas: {{ default 1 .Values.canary.replicas }}
+  selector:
+    matchLabels:
+      {{- include "charts.canarySelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+      {{- if .Values.metrics.enabled }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9091"
+      {{- end }}
+        checksum/config: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+      {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "charts.canarySelectorLabels" . | nindent 8 }}
+    spec:
+      volumes:
+        - name: data
+      {{- if .Values.persistent.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "charts.fullname" . }}-pvc
+      {{ else }}
+          emptyDir: {}
+      {{- end }}
+        - name: config
+          secret:
+            secretName: {{ include "charts.fullname" . }}-secret
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "charts.fullname" . }}-user-mars
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- if .Values.redis.enabled }}
+      initContainers:
+      - name: wait-redis-ready
+        image: busybox:latest
+        command: ['sh', '-c', "until nc -w120 -vz {{.Release.Name}}-redis-master.{{.Release.Namespace}}.svc.cluster.local {{.Values.redis.master.service.ports.redis }}; do echo waiting for redis ready; sleep 1; done"]
+      {{- end }}
+      containers:
+        - name: {{ .Chart.Name }}-canary
+          command:
+            - app
+            - serve
+            - --config=/config.yaml
+          volumeMounts:
+          - name: config
+            mountPath: /config.yaml
+            subPath: config.yaml
+          {{- if eq .Values.mode "standalone" }}
+          - name: data
+            mountPath: /data/dbdata
+            subPath: db-data
+          {{- end }}
+          - name: data
+            mountPath: /data/uploads
+            subPath: upload-data
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: "{{ .Values.canary.image.repository | default .Values.image.repository }}:{{ .Values.canary.image.tag | default .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.canary.image.pullPolicy | default .Values.image.pullPolicy }}
+          ports:
+            - name: metrics
+              containerPort: 9091
+              protocol: TCP
+            - name: http
+              containerPort: 6000
+              protocol: TCP
+            - name: grpc
+              containerPort: 50000
+              protocol: TCP
+          livenessProbe:
+            failureThreshold: 6
+            timeoutSeconds: 5
+            httpGet:
+              path: /ping
+              port: http
+          readinessProbe:
+            failureThreshold: 6
+            timeoutSeconds: 5
+            httpGet:
+              path: /ping
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
