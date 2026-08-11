@@ -1,6 +1,147 @@
 # mars helm charts
 
-> [xuanji golang version](https://github.com/DuC-cnZj/xuanji)
+mars 是一个 devops 工具的 Helm Chart，提供 standalone（单机）与 cluster（集群）两种部署模式。
 
-1. `helm repo add mars-charts https://duc-cnzj.github.io/mars-charts/`
-2. `helm upgrade --install mars-charts/mars`
+- [xuanji golang version](https://github.com/DuC-cnZj/xuanji)
+
+## 快速开始
+
+```bash
+# 1. 添加仓库
+helm repo add mars-charts https://duc-cnzj.github.io/mars-charts/
+
+# 2. 查看可安装版本
+helm search repo mars-charts
+
+# 3. 安装（默认 standalone 模式）
+helm upgrade --install mars mars-charts/mars -n mars --create-namespace \
+  -f values.yaml
+```
+
+安装完成后按 `helm status mars -n mars` 或 `kubectl get pods -n mars` 查看访问方式。
+
+## 部署模式
+
+| 模式 | 说明 | 关键配置 |
+|------|------|----------|
+| `standalone`（默认） | 单机，内置 sqlite | `mode: "standalone"`，`standalone_conf` 填单机配置 |
+| `cluster` | 集群，依赖 redis + mysql | `mode: "cluster"`，`cluster_conf` 填集群配置 |
+
+- `mars/standalone_values.yaml` 单机部署示例
+- `mars/cluster_values.yaml` 集群部署示例
+
+```bash
+# 集群模式需要 redis（chart 内置依赖，condition: redis.enabled）
+redis:
+  enabled: true
+  master:
+    persistence:
+      enabled: false
+  auth:
+    password: "mars-redis-password"
+  replica:
+    replicaCount: 0
+```
+
+## 参数说明
+
+| 参数 | 默认值 | 说明 |
+|------|--------|------|
+| `image.repository` | `registry.cn-hangzhou.aliyuncs.com/duc-cnzj/mars` | 镜像仓库 |
+| `image.tag` | `latest` | 镜像版本 |
+| `mode` | `standalone` | 部署模式，`standalone` 或 `cluster` |
+| `standalone_conf` / `cluster_conf` | 空 | 应用配置（db / gitlab / oidc / 私钥等） |
+| `metrics.enabled` | `true` | 是否开启 Prometheus metrics（端口 9091） |
+| `persistent.enabled` | `false` | 持久化，使用 S3 时可不开 |
+| `persistent.storage` | `10Gi` | PVC 容量 |
+| `ingress.enabled` | `false` | 开启 HTTP Ingress |
+| `service.type` | `ClusterIP` | 服务类型，可改 `NodePort`/`LoadBalancer` |
+| `grpc.enabled` | `false` | 开启 gRPC Service/Ingress（端口 50000） |
+| `canary.enabled` | `false` | 开启金丝雀发布（v1.9.0+） |
+
+完整参数见 `mars/values.yaml`。
+
+## 金丝雀发布（v1.9.0+）
+
+依赖 `nginx-ingress` controller，支持按 **cookie / header / header-pattern / weight** 将部分流量转发到新版本。
+
+**工作原理**
+
+- 新版本镜像跑在独立的 `*-canary` Deployment 上，与 stable Deployment 共存
+- canary 资源的 selector 带 `app.kubernetes.io/component: canary`，stable Service 不会误选 canary pod
+- canary Ingress 通过 nginx 注解把匹配的流量转发到 `*-canary` Service
+
+**前提**
+
+- `ingress.enabled: true`（需要主 Ingress 存在，canary 规则必须与主 Ingress 的 host/path 一致）
+- 集群安装的是 nginx-ingress controller
+
+**开启方式**
+
+```yaml
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: mars.k8s.local
+      paths:
+        - path: /
+          pathType: Prefix
+
+canary:
+  enabled: true
+  image:
+    tag: "v2.0.0"        # 金丝雀新版本
+  replicas: 1
+  ingress:
+    # 按权重分流 10%（与 header/cookie 可叠加）
+    weight: "10"
+    # 按 header 分流：请求头 mars-canary 值等于 always 时走金丝雀
+    byHeader: "mars-canary"
+    # 按 cookie 分流：cookie 值等于 always 时走金丝雀
+    # byCookie: "mars-canary"
+```
+
+> nginx canary 注解优先级：`canary-by-cookie` > `canary-by-header` > `canary-by-header-pattern` > `canary-weight`
+
+**验证**
+
+```bash
+# 正常请求走 stable
+curl -H "Host: mars.k8s.local" http://<ingress-ip>/
+# 带 header 的请求走 canary
+curl -H "Host: mars.k8s.local" -H "mars-canary: always" http://<ingress-ip>/
+```
+
+验证通过后，把新版本提升为正式版本，关闭 canary：
+
+```yaml
+image:
+  tag: "v2.0.0"
+canary:
+  enabled: false
+```
+
+## 发布新版本
+
+```bash
+./publish.sh
+```
+
+`publish.sh` 会执行 `helm package` + `helm repo index`，生成 `docs/mars-<version>.tgz` 并更新 `docs/index.yaml`。推送后 GitHub Pages 仓库即可生效。
+
+## 项目结构
+
+```
+mars/                 # chart 源码
+  templates/
+    deployment.yaml   # 主 Deployment
+    canary-deployment.yaml  # 金丝雀 Deployment（canary.enabled 时渲染）
+    canary-service.yaml     # 金丝雀 Service
+    canary-ingress.yaml     # 金丝雀 Ingress（nginx canary 注解）
+  values.yaml         # 默认参数
+  standalone_values.yaml    # 单机部署示例
+  cluster_values.yaml       # 集群部署示例
+docs/                 # GitHub Pages：index.yaml + 各版本 .tgz
+publish.sh            # 打包并更新 repo index
+```
