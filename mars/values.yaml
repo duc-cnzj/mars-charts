@@ -77,8 +77,9 @@ ingress:
 ## 通过 nginx canary 注解按 header/cookie/权重把部分流量转发到 canary Service。
 ## 前提:
 ##   - ingress.enabled = true(需要主 Ingress 存在,canary 规则必须与它 host/path 一致)
-##   - 开启时 stable Deployment/Service 的 selector 会追加 app.kubernetes.io/component: stable,
-##     与 canary 隔离,避免 stable Service 误选 canary pod
+##   - stable Deployment 的 selector 恒定 {name, instance}(不随 canary.enabled 变化,
+##     因为 Deployment selector 不可变,否则开关 canary 时 helm upgrade 会报 field is immutable);
+##     stable Service 用 matchExpressions NotIn [canary] 排除 canary pod,保证隔离
 canary:
   enabled: false
   image:

@@ -55,14 +55,13 @@ Selector labels
 */}}
 {{- define "charts.selectorLabels" -}}
 {{ include "charts.baseSelectorLabels" . }}
-{{- if .Values.canary.enabled }}
-app.kubernetes.io/component: stable
-{{- end }}
 {{- end }}
 
 {{/*
-Canary selector labels: 与 stable selector 区分(component: canary),
-保证两个 Deployment 可共存、且 stable Service 不会选中 canary pod。
+Canary selector labels: 与 stable 区分(component: canary)。
+隔离设计: stable Deployment 的 selector 恒定 {name, instance}(Deployment selector 不可变,
+不绑 canary.enabled 开关,否则开关 canary 时 helm upgrade 会报 field is immutable);
+stable Service 通过 matchExpressions NotIn [canary] 排除 canary pod,保证 stable 流量不误选。
 */}}
 {{- define "charts.canarySelectorLabels" -}}
 {{ include "charts.baseSelectorLabels" . }}

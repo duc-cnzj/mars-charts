@@ -68,7 +68,8 @@ redis:
 **工作原理**
 
 - 新版本镜像跑在独立的 `*-canary` Deployment 上，与 stable Deployment 共存
-- canary 资源的 selector 带 `app.kubernetes.io/component: canary`，stable Service 不会误选 canary pod
+- canary 资源的 selector 带 `app.kubernetes.io/component: canary`；stable Service 用 `matchExpressions: component NotIn [canary]` 排除 canary pod，保证 stable 流量不会误选
+- stable Deployment 的 selector 恒定 `{name, instance}`（不随 `canary.enabled` 变化），所以开关 canary 不会触发 `field is immutable` 报错
 - canary Ingress 通过 nginx 注解把匹配的流量转发到 `*-canary` Service
 
 **前提**
@@ -121,6 +122,12 @@ image:
 canary:
   enabled: false
 ```
+
+> **v1.9.0 已开启过 canary 的集群升级注意**：v1.9.0 的 stable Deployment selector 带了
+> `app.kubernetes.io/component: stable`，而 K8s 不允许修改 Deployment 的 selector，
+> 直接 `helm upgrade` 会报 `spec.selector: field is immutable`。
+> 升级到 v1.9.1+ 时需要一次性 `helm upgrade --install mars ... --force`（会删除并重建资源，有短暂重启）
+> 对齐新的恒定 selector；之后开关 canary 就无副作用了。
 
 ## 发布新版本
 
