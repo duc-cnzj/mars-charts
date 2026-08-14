@@ -51,17 +51,30 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/*
-Selector labels
+Base selector labels: {name, instance}。
+仅用于 metadata labels(如 charts.labels),不作为任何资源 selector。
 */}}
 {{- define "charts.selectorLabels" -}}
 {{ include "charts.baseSelectorLabels" . }}
 {{- end }}
 
 {{/*
+Stable selector labels: {name, instance, component: stable}。
+零重叠设计: stable Deployment 的 spec.selector 恒定 {name, instance, component: stable},
+与 canary 的 {name, instance, component: canary} 完全不相交,Deployment/ReplicaSet 层
+零重叠,不依赖 ownerReferences 兜底。selector 不绑 canary.enabled 开关(Deployment selector
+不可变,否则开关 canary 时 helm upgrade 会报 field is immutable)。
+stable Service 的 selector 也用 {name, instance, component: stable} 精确选中 stable pod。
+注意: Service 的 spec.selector 只支持扁平 map[string]string,不能用 matchExpressions,
+否则 apiserver 报 "cannot unmarshal array into ServiceSpec.spec.selector"。
+*/}}
+{{- define "charts.stableSelectorLabels" -}}
+{{ include "charts.baseSelectorLabels" . }}
+app.kubernetes.io/component: stable
+{{- end }}
+
+{{/*
 Canary selector labels: 与 stable 区分(component: canary)。
-隔离设计: stable Deployment 的 selector 恒定 {name, instance}(Deployment selector 不可变,
-不绑 canary.enabled 开关,否则开关 canary 时 helm upgrade 会报 field is immutable);
-stable Service 通过 matchExpressions NotIn [canary] 排除 canary pod,保证 stable 流量不误选。
 */}}
 {{- define "charts.canarySelectorLabels" -}}
 {{ include "charts.baseSelectorLabels" . }}

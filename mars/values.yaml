@@ -77,9 +77,12 @@ ingress:
 ## 通过 nginx canary 注解按 header/cookie/权重把部分流量转发到 canary Service。
 ## 前提:
 ##   - ingress.enabled = true(需要主 Ingress 存在,canary 规则必须与它 host/path 一致)
-##   - stable Deployment 的 selector 恒定 {name, instance}(不随 canary.enabled 变化,
-##     因为 Deployment selector 不可变,否则开关 canary 时 helm upgrade 会报 field is immutable);
-##     stable Service 用 matchExpressions NotIn [canary] 排除 canary pod,保证隔离
+##   - stable Deployment 的 selector 恒定 {name, instance, component: stable},与 canary 的
+##     {name, instance, component: canary} 完全不相交(Deployment/ReplicaSet 层零重叠)。
+##     selector 不随 canary.enabled 变化(Deployment selector 不可变),开关 canary 不会报
+##     field is immutable。
+##   - stable Service 的 selector 用 {name, instance, component: stable} 精确选中 stable pod,
+##     天然排除 canary pod(Service 的 spec.selector 只支持 map[string]string,不能用 matchExpressions!)
 canary:
   enabled: false
   image:

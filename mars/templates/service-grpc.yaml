@@ -19,11 +19,6 @@ spec:
       {{- end }}
     {{- end }}
   selector:
-    {{- include "charts.selectorLabels" . | nindent 4 }}
-    matchExpressions:
-      - key: app.kubernetes.io/component
-        operator: NotIn
-        values:
-          - canary
+    {{- include "charts.stableSelectorLabels" . | nindent 4 }}
 {{- end -}}
 {{- end -}}

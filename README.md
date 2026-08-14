@@ -68,8 +68,8 @@ redis:
 **工作原理**
 
 - 新版本镜像跑在独立的 `*-canary` Deployment 上，与 stable Deployment 共存
-- canary 资源的 selector 带 `app.kubernetes.io/component: canary`；stable Service 用 `matchExpressions: component NotIn [canary]` 排除 canary pod，保证 stable 流量不会误选
-- stable Deployment 的 selector 恒定 `{name, instance}`（不随 `canary.enabled` 变化），所以开关 canary 不会触发 `field is immutable` 报错
+- canary 资源 selector 带 `app.kubernetes.io/component: canary`；stable 资源（Deployment/Service）selector 统一用 `{name, instance, component: stable}`，与 canary 完全不相交（Deployment/ReplicaSet 层零重叠），stable Service 精确选中 stable pod，天然排除 canary pod（`Service.spec.selector` 只支持 `map[string]string`，不能像 Deployment 那样用 `matchExpressions`）
+- stable Deployment 的 selector 恒定 `{name, instance, component: stable}`（不随 `canary.enabled` 变化），所以开关 canary 不会触发 `field is immutable` 报错
 - canary Ingress 通过 nginx 注解把匹配的流量转发到 `*-canary` Service
 
 **前提**
@@ -123,11 +123,16 @@ canary:
   enabled: false
 ```
 
-> **v1.9.0 已开启过 canary 的集群升级注意**：v1.9.0 的 stable Deployment selector 带了
-> `app.kubernetes.io/component: stable`，而 K8s 不允许修改 Deployment 的 selector，
-> 直接 `helm upgrade` 会报 `spec.selector: field is immutable`。
-> 升级到 v1.9.1+ 时需要一次性 `helm upgrade --install mars ... --force`（会删除并重建资源，有短暂重启）
-> 对齐新的恒定 selector；之后开关 canary 就无副作用了。
+> **旧版本升级注意**：
+> - **v1.9.0 已开启过 canary 的集群**：stable selector 本就是 `{name, instance, component: stable}`，
+>   与本版本一致，**无需 `--force`，直接 `helm upgrade`（零停机）**。
+> - **v1.9.0 未开启过 canary / v1.8.x 及更早的集群**：旧 selector 是 `{name, instance}`，升级后变为
+>   `{name, instance, component: stable}`。K8s 不允许修改 Deployment 的 selector，直接 `helm upgrade`
+>   会报 `spec.selector: field is immutable`，需一次性 `helm upgrade --install mars ... --force`
+>   （会删除并重建资源，有短暂重启）对齐新 selector。
+> - **v1.9.1 是坏版本**：它在 stable Service selector 里错误地用了 `matchExpressions`
+>   （Service 不支持），`helm upgrade` 会报 `cannot unmarshal array into ServiceSpec.spec.selector`。
+>   不要使用 v1.9.1，直接用 v1.9.2+。
 
 ## 发布新版本
 
