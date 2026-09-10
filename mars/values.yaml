@@ -74,7 +74,19 @@ ingress:
 
 ## 金丝雀发布 (依赖 nginx-ingress controller)
 ## 开启后额外渲染 canary 的 Deployment/Service/Ingress:新版本镜像跑在 canary Deployment,
-## 通过 nginx canary 注解按 header/cookie/权重把部分流量转发到 canary Service。
+## 通过 nginx canary 注解把命中 cookie 或 header 的流量转发到 canary Service。
+## 分流规则**写死在模板里,不可配**(见 templates/canary-ingress.yaml):
+##   canary-by-cookie = "mars_gray" 且 canary-by-header = "mars_gray",
+##   cookie 或 header 的值恰为 "always" 才算命中。
+##   "always"/"never" 是 ingress 的协议字面量(只识别这两个,其余值一律回落),不是我们的取值空间。
+##   求值顺序 ingress 官方口径: canary-by-header > canary-by-cookie > canary-weight
+##     ⇒ 带了 header 就按 header 判,没带才回落看 cookie;header=never 可强制排除。
+##   cookie 名/header 名必须与前端 src/hooks/useGrayChannel.ts 的 GRAY_COOKIE 逐字一致。
+##   (前端只写 cookie: 浏览器无法给「文档请求」附加自定义 header,
+##    所以 header 通道留给 curl / 网关 / 运维手动改通道用,不参与自动下发)
+##   不放开 header-pattern / header-value / weight:
+##     pattern/value 是 header 的细化维度,多一维多一处歧义;
+##     weight 会让「谁在灰度」从可审计的名单退化成随机比例,与「按人灰度」的语义相悖。
 ## 前提:
 ##   - ingress.enabled = true(需要主 Ingress 存在,canary 规则必须与它 host/path 一致)
 ##   - stable Deployment 的 selector 恒定 {name, instance, component: stable},与 canary 的
@@ -98,19 +110,11 @@ canary:
     # 如果 type eq "NodePort",nodePort 生效!
     # nodePort:
   ingress:
-    # nginx canary 注解,优先级: cookie > header > header-pattern > weight
-    # 按 header 分流: 请求头值等于 "always"(或等于 byHeaderValue)时走金丝雀
-    byHeader: ""
-    # 指定 header 的匹配值,不填则默认匹配 "always"
-    byHeaderValue: ""
-    # 按 header 正则匹配分流,如 "^.*-canary$"
-    byHeaderPattern: ""
-    # 按 cookie 分流: cookie 值等于 "always" 时走金丝雀
-    byCookie: ""
-    # 按权重分流(百分比字符串,如 "10"),可与 header/cookie 叠加
-    weight: ""
+    # 分流注解由模板写死,此处不再暴露 byCookie/byHeader/byHeaderValue/byHeaderPattern/weight。
     annotations: {}
-      # 其它自定义注解,如 nginx.ingress.kubernetes.io/canary-by-header-value: "true"
+      # 仅用于挂其它非分流类注解(超时/TLS 片段等)。
+      # ⚠️ 不要再加 canary-by-weight / canary-by-header-pattern / canary-by-header-value:
+      #    与写死的 canary-by-header/cookie 并存后命中谁取决于 ingress 内部优先级,是隐性失败源。
 
 resources: {}
   # limits:

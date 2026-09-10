@@ -2,8 +2,8 @@ apiVersion: v2
 name: mars
 description: devops tool.
 type: application
-version: 1.9.2
-appVersion: "4.23"
+version: 1.9.3
+appVersion: "6.0.0"
 
 dependencies:
 - name: redis

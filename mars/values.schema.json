@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "mars chart values",
+  "description": "只约束 canary 子树: canary 的分流规则已写死在 templates/canary-ingress.yaml, values 里再出现 byCookie/byHeader/weight 之类的键就是历史残留或误配, 应当报错而不是被静默忽略。其余子树不设约束, 保持原样。",
+  "type": "object",
+  "properties": {
+    "canary": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": { "type": "object" },
+        "replicas": { "type": "integer" },
+        "service": { "type": "object" },
+        "ingress": {
+          "type": "object",
+          "properties": {
+            "annotations": { "type": "object" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

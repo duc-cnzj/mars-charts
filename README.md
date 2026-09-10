@@ -63,7 +63,19 @@ redis:
 
 ## 金丝雀发布（v1.9.0+）
 
-依赖 `nginx-ingress` controller，支持按 **cookie / header / header-pattern / weight** 将部分流量转发到新版本。
+依赖 `nginx-ingress` controller，按 **cookie** 或 **header** 将命中流量转发到新版本。
+
+> 分流规则**写死在 chart 模板里，不是 values 旋钮**：
+> - `canary-by-cookie: "mars_gray"` 与 `canary-by-header: "mars_gray"`，两者值恰为 `always` 才算命中
+>   （`always`/`never` 是 ingress 的协议字面量，只识别这两个，其余值一律回落稳定版）。
+> - **求值顺序：`canary-by-header` > `canary-by-cookie` > `canary-by-weight`**（ingress 官方文档
+>   "Canary rules are evaluated in order of precedence"）。即：带了 `mars_gray` header 就只看 header，
+>   没带（或值非 `always`/`never`）才回落看 cookie。副产品：`-H "mars_gray: never"` 可**强制**回稳定版，
+>   连 cookie 是 `always` 也压不住 —— 这正是运维临时改通道要的语义。
+> - cookie 名/header 名与前端 `src/hooks/useGrayChannel.ts` 的 `GRAY_COOKIE` 逐字一致。前端只写 cookie：
+>   浏览器无法给「文档请求」附加自定义 header，header 通道留给 curl / 网关 / 运维手动用。
+> - 不提供 header-pattern / header-value / weight 入口 —— 多一维多一处歧义；weight 还会让「谁在灰度」
+>   从可审计的名单退化成随机比例。
 
 **工作原理**
 
@@ -94,24 +106,19 @@ canary:
   image:
     tag: "v2.0.0"        # 金丝雀新版本
   replicas: 1
-  ingress:
-    # 按权重分流 10%（与 header/cookie 可叠加）
-    weight: "10"
-    # 按 header 分流：请求头 mars-canary 值等于 always 时走金丝雀
-    byHeader: "mars-canary"
-    # 按 cookie 分流：cookie 值等于 always 时走金丝雀
-    # byCookie: "mars-canary"
 ```
-
-> nginx canary 注解优先级：`canary-by-cookie` > `canary-by-header` > `canary-by-header-pattern` > `canary-weight`
 
 **验证**
 
 ```bash
 # 正常请求走 stable
 curl -H "Host: mars.k8s.local" http://<ingress-ip>/
-# 带 header 的请求走 canary
-curl -H "Host: mars.k8s.local" -H "mars-canary: always" http://<ingress-ip>/
+# 带 cookie 的请求走 canary（值必须恰为 always；never 或其它值一律回落 stable）
+curl -H "Host: mars.k8s.local" -H "Cookie: mars_gray=always" http://<ingress-ip>/
+# 带 header 的请求同样走 canary
+curl -H "Host: mars.k8s.local" -H "mars_gray: always" http://<ingress-ip>/
+# header 优先级高于 cookie：即使 cookie=always，header=never 也会强制回 stable
+curl -H "Host: mars.k8s.local" -H "Cookie: mars_gray=always" -H "mars_gray: never" http://<ingress-ip>/
 ```
 
 验证通过后，把新版本提升为正式版本，关闭 canary：
