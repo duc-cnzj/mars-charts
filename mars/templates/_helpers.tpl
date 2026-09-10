@@ -32,12 +32,18 @@ Create chart name and version as used by the chart label.
 
 {{/*
 Common labels
+
+版本标签跟随**实际拉取的镜像 tag**，其取值链与 deployment.yaml 的 image 表达式逐字相同
+(image.tag | default appVersion)。appVersion 只作兜底: image.tag 留空时才用它。
+这样标签描述的版本与 pod 真跑的镜像永远一致,不会出现「标签 6.0.0 / 镜像 :latest」的自相矛盾。
+空值时不渲染该标签,避免产出 value 为空的 label。
 */}}
 {{- define "charts.labels" -}}
+{{- $imgTag := .Values.image.tag | default .Chart.AppVersion }}
 helm.sh/chart: {{ include "charts.chart" . }}
 {{ include "charts.selectorLabels" . }}
-{{- if .Chart.AppVersion }}
-app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+{{- if $imgTag }}
+app.kubernetes.io/version: {{ $imgTag | quote }}
 {{- end }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
@@ -83,14 +89,17 @@ app.kubernetes.io/component: canary
 
 {{/*
 Canary common labels
+
+与 charts.labels 同一原则: 版本标签跟随实际镜像 tag。取值链与 canary-deployment.yaml 的
+image 表达式逐字相同 (canary.image.tag | default image.tag | default appVersion),
+故 canary 侧标签同样不可能与它自己的镜像脱节。
 */}}
 {{- define "charts.canaryLabels" -}}
+{{- $imgTag := .Values.canary.image.tag | default .Values.image.tag | default .Chart.AppVersion }}
 helm.sh/chart: {{ include "charts.chart" . }}
 {{ include "charts.canarySelectorLabels" . }}
-{{- if .Values.canary.image.tag }}
-app.kubernetes.io/version: {{ .Values.canary.image.tag | quote }}
-{{- else if .Chart.AppVersion }}
-app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+{{- if $imgTag }}
+app.kubernetes.io/version: {{ $imgTag | quote }}
 {{- end }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
