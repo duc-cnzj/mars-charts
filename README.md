@@ -50,7 +50,7 @@ redis:
 | `image.repository` | `registry.cn-hangzhou.aliyuncs.com/duc-cnzj/mars` | 镜像仓库 |
 | `image.tag` | `latest` | 镜像版本 |
 | `mode` | `standalone` | 部署模式，`standalone` 或 `cluster` |
-| `standalone_conf` / `cluster_conf` | 空 | 应用配置（db / gitlab / oidc / 私钥等） |
+| `standalone_conf` / `cluster_conf` | 空 | 应用配置（db / gitlab / oidc / 私钥等）；v6.7.0+ 必须配置 `admin_password` 或 OIDC 及 `private_key`，空配置无法启动 |
 | `metrics.enabled` | `true` | 是否开启 Prometheus metrics（端口 9091） |
 | `persistent.enabled` | `false` | 持久化，使用 S3 时可不开 |
 | `persistent.storage` | `10Gi` | PVC 容量 |
@@ -60,6 +60,23 @@ redis:
 | `canary.enabled` | `false` | 开启金丝雀发布（v1.9.0+） |
 
 完整参数见 `mars/values.yaml`。
+
+### 应用配置要点（v6.7.0+）
+
+- `admin_password`：必填，除非至少启用一个 OIDC；支持明文 / bcrypt / Argon2 PHC 哈希，`123456` 会触发启动告警；留空且未启用 OIDC 时启动失败（内置密码登录在仅 OIDC 模式下自动禁用）。
+- `private_key`：必填，JWT 签发/验签用 RSA 私钥 PEM，建议 ≥ 2048 位（`openssl genrsa -out key.pem 2048`）；弱于 2048 位启动告警。
+- `trusted_proxy_cidrs`：部署在 Ingress / nginx 之后须配置代理网段（CIDR），否则审计与登录失败限流按代理 IP 计数。
+- `cors_allowed_origins`：默认仅允许同源；需要跨域时列白名单，`"*"` 恢复允许任意来源。
+- `cache_driver`：cluster 多副本请用 `"db"`，否则登录失败计数只在单副本内生效。
+- `db_auto_migrate`：v6.7.0 新增 `files.owner_email` 列，设为 `true` 启动时自动迁移，或手工执行 `ALTER TABLE files ADD COLUMN owner_email varchar(255) NOT NULL DEFAULT '' AFTER username`。
+
+## 升级到 v6.7.0 注意
+
+- 旧示例里的 `admin_password: "123456"` 与 1024 位示例 RSA `private_key` 必须更换：新版启动会对两者告警，共享私钥也不应继续使用。
+- `standalone_conf` / `cluster_conf` 为空、缺少 `admin_password`（且未启用 OIDC）或缺少 `private_key` 将无法启动。
+- Ingress 后部署请补 `trusted_proxy_cidrs`（如 nginx-ingress 网段）；cluster 多副本请补 `cache_driver: "db"`。
+- 确保 `files.owner_email` 迁移已执行（`db_auto_migrate: true` 或手工执行上述 ALTER），否则旧库查询 files 表会因缺列失败。
+- 镜像版本建议显式固定 `image.tag: "v6.7.0"`（默认 `latest` 会拉最新镜像）。
 
 ## 金丝雀发布（v1.9.0+）
 
