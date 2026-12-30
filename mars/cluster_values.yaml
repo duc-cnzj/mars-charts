@@ -129,7 +129,8 @@ cluster_conf: |
   #   - "10.0.0.0/8"
   # 跨域来源白名单，默认仅同源；"*" 恢复允许任意来源
   # cors_allowed_origins: []
-  # 升级到 v6.7.0 新增 files.owner_email 列：可设 true 启动自动迁移，或手工执行迁移 SQL
+  # 升级到 v6.7.0 新增 files.owner_email 列、v6.8.0 新增 refresh_tokens 表：
+  # 可设 true 启动自动迁移，或手工执行迁移 SQL
   # db_auto_migrate: false
 
   install_timeout: 90s
@@ -175,6 +176,7 @@ cluster_conf: |
       # server: "registry.cn-hangzhou.aliyuncs.com"
 
   # 管理员密码（必填，除非至少启用一个 OIDC；支持明文/bcrypt/Argon2 PHC 哈希）：请替换为强密码
+  # 可用 `app encrypt-password` 输入明文后同时生成 bcrypt / argon2id / argon2i 密文
   admin_password: "REPLACE_ME_STRONG_PASSWORD"
   # oidc:
   # - name: "sso"
@@ -189,3 +191,10 @@ cluster_conf: |
     -----BEGIN RSA PRIVATE KEY-----
     <REPLACE_WITH_RSA_PRIVATE_KEY_PEM>
     -----END RSA PRIVATE KEY-----
+
+  # 会话 access token（JWT）有效期，默认 30m；过期后前端用 refresh token 无感换发
+  # auth_access_token_ttl: 30m
+  # refresh token 有效期，默认 4h；每次轮换按新签发的 token 重新起算（滑动续期）
+  # auth_refresh_token_ttl: 4h
+  # 登录会话（refresh token 登录链）绝对寿命上限，默认 168h（7 天），超过后需重新登录
+  # auth_session_max_ttl: 168h

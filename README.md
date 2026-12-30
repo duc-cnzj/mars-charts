@@ -61,14 +61,44 @@ redis:
 
 完整参数见 `mars/values.yaml`。
 
-### 应用配置要点（v6.7.0+）
+### 应用配置要点（v6.7.0+ / v6.8.0+）
 
-- `admin_password`：必填，除非至少启用一个 OIDC；支持明文 / bcrypt / Argon2 PHC 哈希，`123456` 会触发启动告警；留空且未启用 OIDC 时启动失败（内置密码登录在仅 OIDC 模式下自动禁用）。
+- `admin_password`：必填，除非至少启用一个 OIDC；支持明文 / bcrypt / Argon2 PHC 哈希，`123456` 会触发启动告警；留空且未启用 OIDC 时启动失败（内置密码登录在仅 OIDC 模式下自动禁用）。v6.8.0+ 可用 `app encrypt-password` 输入明文后同时生成 bcrypt / argon2id / argon2i 密文。
 - `private_key`：必填，JWT 签发/验签用 RSA 私钥 PEM，建议 ≥ 2048 位（`openssl genrsa -out key.pem 2048`）；弱于 2048 位启动告警。
+- `auth_access_token_ttl`：v6.8.0+ 会话 access token（JWT）有效期，默认 `30m`；过期后前端用 refresh token 无感换发。
+- `auth_refresh_token_ttl`：v6.8.0+ refresh token 有效期，默认 `4h`；每次轮换按新签发的 token 重新起算（滑动续期）。
+- `auth_session_max_ttl`：v6.8.0+ 登录会话（refresh token 登录链）绝对寿命上限，默认 `168h`（7 天），超过后需重新登录。
 - `trusted_proxy_cidrs`：部署在 Ingress / nginx 之后须配置代理网段（CIDR），否则审计与登录失败限流按代理 IP 计数。
 - `cors_allowed_origins`：默认仅允许同源；需要跨域时列白名单，`"*"` 恢复允许任意来源。
 - `cache_driver`：cluster 多副本请用 `"db"`，否则登录失败计数只在单副本内生效。
-- `db_auto_migrate`：v6.7.0 新增 `files.owner_email` 列，设为 `true` 启动时自动迁移，或手工执行 `ALTER TABLE files ADD COLUMN owner_email varchar(255) NOT NULL DEFAULT '' AFTER username`。
+- `db_auto_migrate`：v6.7.0 新增 `files.owner_email` 列、v6.8.0 新增 `refresh_tokens` 表，设为 `true` 启动时自动迁移，或手工执行迁移 SQL：`ALTER TABLE files ADD COLUMN owner_email varchar(255) NOT NULL DEFAULT '' AFTER username`；`refresh_tokens` 见下方升级说明。
+
+## 升级到 v6.8.0 注意
+
+- 新增 `refresh_tokens` 表：设 `db_auto_migrate: true`，或手工执行：
+
+```sql
+CREATE TABLE `refresh_tokens` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `created_at` datetime NOT NULL,
+  `updated_at` datetime NOT NULL,
+  `token_hash` varchar(64) NOT NULL,
+  `family_id` varchar(64) NOT NULL,
+  `email` varchar(255) NOT NULL DEFAULT "",
+  `user_info` json NULL,
+  `expired_at` datetime NOT NULL,
+  `family_expires_at` datetime NOT NULL,
+  `used_at` datetime NULL,
+  `revoked_at` datetime NULL,
+  PRIMARY KEY (`id`),
+  INDEX `refreshtoken_family_id` (`family_id`),
+  INDEX `refreshtoken_expired_at` (`expired_at`),
+  UNIQUE INDEX `token_hash` (`token_hash`)
+) CHARSET utf8mb4 COLLATE utf8mb4_bin;
+```
+
+- 前后端建议同批发布：新前端自动续期依赖 `/api/auth/refresh`；旧前端在 access token 过期（默认 30m）后需重新登录一次。发版前签发的 12h JWT 在各自 exp 前仍有效。
+- 镜像版本建议显式固定 `image.tag: "v6.8.0"`（默认 `latest` 会拉最新镜像）。
 
 ## 升级到 v6.7.0 注意
 
